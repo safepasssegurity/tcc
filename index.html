@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Safe Pass — Controle de Acesso (single file)</title>
+
+<!-- XLSX para leitura/escrita de Excel -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+  :root{
+    --bg-1:#071028;
+    --bg-2:#0f1f33;
+    --card:#102235;
+    --muted:#9fb0c8;
+    --accent:#11b981;
+    --danger:#ef6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;font-family:Inter,Segoe UI,Arial;background:linear-gradient(135deg,var(--bg-1),var(--bg-2));color:#fff;padding:24px}
+  .container{max-width:1200px;margin:0 auto}
+  .hidden{display:none}
+  /* login */
+  .login-card{background:var(--card);padding:28px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.5);max-width:460px;margin:60px auto}
+  h1{margin:0 0 6px 0}
+  .muted{color:var(--muted);font-size:13px}
+  input,select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:#0b1a28;color:#fff;margin-bottom:10px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border-radius:8px;border:0;cursor:pointer;font-weight:700}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),#07a76f);color:#fff}
+  .btn-secondary{background:#133049;color:#fff;border:1px solid rgba(255,255,255,0.03)}
+  .btn-danger{background:var(--danger);color:#fff}
+  /* app */
+  .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+  .user-info{display:flex;gap:12px;align-items:center;background:rgba(17,185,129,0.04);padding:8px;border-radius:10px}
+  .avatar{width:44px;height:44px;border-radius:999px;background:linear-gradient(135deg,var(--accent),#059669);display:flex;align-items:center;justify-content:center;font-weight:800}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
+  .stat{background:linear-gradient(180deg,#0f2536,#0b1a28);padding:14px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);text-align:center}
+  .stat .v{font-size:20px;font-weight:800;color:var(--accent)}
+  .main-grid{display:grid;grid-template-columns:320px 1fr;gap:16px}
+  @media(max-width:980px){.main-grid{grid-template-columns:1fr}}
+  .card{background:var(--card);padding:14px;border-radius:10px;border:1px solid rgba(255,255,255,0.03)}
+  .file-label{display:block;padding:12px;border-radius:8px;border:2px dashed rgba(255,255,255,0.03);text-align:center;background:rgba(17,185,129,0.03);cursor:pointer}
+  .selected-file{font-size:13px;color:var(--muted);margin-top:8px}
+  .card-title{font-weight:800;color:var(--accent);margin-bottom:10px}
+  .filters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .filter-full{grid-column:1/-1}
+  .table-container{overflow:auto;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:#05111a;padding:8px}
+  table{width:100%;border-collapse:collapse;color:#fff;min-width:820px}
+  thead th{position:sticky;top:0;background:#071226;padding:10px;text-align:left;color:var(--accent);font-weight:800}
+  td{padding:10px;border-bottom:1px solid rgba(255,255,255,0.03)}
+  .empty{padding:30px;text-align:center;color:var(--muted)}
+  .badge{padding:6px 10px;border-radius:999px;font-weight:800;font-size:13px}
+  .badge-ok{background:rgba(17,185,129,0.12);color:var(--accent)}
+  .badge-no{background:rgba(239,68,68,0.12);color:#ff7b7b}
+  .small{font-size:13px;color:var(--muted)}
+  .notification{position:fixed;right:20px;top:20px;padding:10px 14px;border-radius:8px;background:#022431;border:1px solid rgba(255,255,255,0.03);z-index:999}
+</style>
+</head>
+<body>
+  <div class="container">
+    <!-- LOGIN -->
+    <div id="loginScreen">
+      <div class="login-card">
+        <div style="text-align:center;margin-bottom:10px">
+          <div style="font-size:36px">🔐</div>
+          <h1>Safe Pass</h1>
+          <div class="muted">Sistema de Controle de Acesso — Faça login</div>
+        </div>
+        <div>
+          <input id="loginUser" placeholder="Usuário (professor / secretaria)" autocomplete="username"/>
+          <input id="loginPass" type="password" placeholder="Senha" autocomplete="current-password"/>
+          <div style="display:flex;gap:10px">
+            <button id="btnLogin" class="btn btn-primary" style="flex:1">Entrar</button>
+            <button id="btnDemo" class="btn btn-secondary" title="Preenche com demo">Demo</button>
+          </div>
+          <div class="small" style="margin-top:10px">Usuários: <strong>professor</strong> / <strong>secretaria</strong> — senha: <strong>etec@1234</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- APP -->
+    <div id="app" class="hidden">
+      <div class="header">
+        <div>
+          <h1 style="margin:0">Safe Pass</h1>
+          <div class="small">Controle de acesso • Integração Google Sheets</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <div class="user-info">
+            <div class="avatar" id="avatarText">P</div>
+            <div style="text-align:right">
+              <div id="lblUser">Professor</div>
+              <div class="small" id="lblRole">Professor</div>
+            </div>
+          </div>
+          <button id="btnLogout" class="btn btn-secondary">Sair</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="small">Total de Registros</div><div class="v" id="statTotal">0</div></div>
+        <div class="stat"><div class="small">Alunos Cadastrados</div><div class="v" id="statStudents">0</div></div>
+        <div class="stat"><div class="small">Acessos Hoje</div><div class="v" id="statToday">0</div></div>
+      </div>
+
+      <div class="main-grid">
+        <!-- SIDEBAR -->
+        <aside>
+          <div class="card" style="margin-bottom:12px">
+            <div class="card-title">📚 Importar Alunos</div>
+            <label class="file-label" for="fileStudents">Clique para selecionar (Excel/CSV)</label>
+            <input id="fileStudents" type="file" accept=".xlsx,.xls,.csv" style="display:none"/>
+            <div class="selected-file" id="studentsFileName"></div>
+            <div class="small" style="margin-top:8px">Formato: matricula, nome, curso, modulo</div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button id="btnUploadStudents" class="btn btn-primary" style="flex:1">Enviar → Planilha</button>
+              <button id="btnClearStudents" class="btn btn-secondary">Limpar</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:12px">
+            <div class="card-title">📊 Importar Registros</div>
+            <label class="file-label" for="fileRecords">Clique para selecionar (Excel/CSV)</label>
+            <input id="fileRecords" type="file" accept=".xlsx,.xls,.csv" style="display:none"/>
+            <div class="selected-file" id="recordsFileName"></div>
+            <div class="small" style="margin-top:8px">Formato: matricula, data_hora, status</div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button id="btnUploadRecords" class="btn btn-primary" style="flex:1">Enviar → Planilha</button>
+              <button id="btnClearRecords" class="btn btn-secondary">Limpar</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:12px">
+            <div class="card-title">🎯 Simular Registro</div>
+            <select id="simStudent"><option value="">Selecione...</option></select>
+            <button id="btnSim" class="btn btn-primary" style="width:100%;margin-top:8px">Simular Acesso</button>
+            <div class="small" style="margin-top:8px">Ao simular, o registro é salvo localmente e (se WebApp configurado) enviado à planilha.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">⚙️ Ações</div>
+            <div style="display:flex;gap:8px">
+              <button id="btnExport" class="btn btn-primary" style="flex:1">Exportar CSV</button>
+              <button id="btnClear" class="btn btn-danger">Limpar Dados Locais</button>
+            </div>
+            <div style="margin-top:8px" class="small">Se quiser sincronizar com a planilha, use os botões "Enviar → Planilha".</div>
+          </div>
+        </aside>
+
+        <!-- MAIN -->
+        <main>
+          <div class="card">
+            <div class="card-title">📋 Registros de Presença</div>
+
+            <!-- FILTROS -->
+            <div class="filters" style="margin-bottom:12px">
+              <select id="filterStudent"><option value="">Todos alunos</option></select>
+              <select id="filterCourse"><option value="">Todos cursos</option></select>
+              <select id="filterModule"><option value="">Todos módulos</option></select>
+              <input id="filterDate" class="filter-full" type="date"/>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+              <button id="btnApplyFilters" class="btn btn-secondary">Aplicar Filtros</button>
+              <button id="btnClearFilters" class="btn btn-secondary">Limpar filtros</button>
+              <div style="flex:1"></div>
+              <div class="small" id="infoCount">0 registros</div>
+            </div>
+
+            <div class="table-container">
+              <table>
+                <thead>
+                  <tr><th>Horário</th><th>Matrícula</th><th>Nome</th><th>Curso</th><th>Módulo</th><th>Status</th></tr>
+                </thead>
+                <tbody id="tableBody"><tr><td colspan="6" class="empty">Nenhum registro</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- notificações -->
+  <div id="toast" class="notification hidden"></div>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Safe Pass - Sistema de Controle de Acesso</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- MAIN APP -->
+<div id="mainApp" class="container hidden">
+  <!-- Simular Registro -->
+  <div class="card">
+    <div class="card-title">🎯 Simular Registro</div>
+    <select id="simStudent"><option value="">Selecione um aluno</option></select>
+    <button class="btn btn-primary" id="btnSim" style="margin-top:12px;">Simular Acesso</button>
+  </div>
+
+  <!-- Registros de Presença -->
+  <div class="card">
+    <div class="card-title">📋 Registros de Presença</div>
+
+    <!-- 🔍 FILTROS -->
+    <div class="filters">
+      <select id="filterStudent"><option value="">Filtrar por Aluno</option></select>
+      <select id="filterCourse"><option value="">Curso</option><option value="">Farmácia</option><option value="">Informática</option><option value="">Administração</option></select>
+      <select id="filterModule"><option value="">Módulo</option><option value="">Módulo 1</option><option value="">Módulo 2</option><option value="">Módulo 3</option></select>
+      <input type="date" id="filterDate" class="filter-full">
+      <button class="btn btn-secondary filter-full" id="btnClearFilters">Limpar Filtros</button>
+    </div>
+
+    <!-- TABELA -->
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Data/Hora</th>
+            <th>Matrícula</th>
+            <th>Nome</th>
+            <th>Curso</th>
+            <th>Módulo</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="6" class="empty-state">Nenhum registro encontrado</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
+
+<script>
+/* ===========================
+  CONFIGURE AQUI (obrigatório)
+  ===========================
+  - SHEET_ID: ID da sua planilha (entre /d/ e /edit na URL)
+  - API_KEY: Google Sheets API key (somente leitura)
+  - WEBAPP_URL: URL do seu Google Apps Script Web App (POST para escrever)
+*/
+const SHEET_ID = "COLE_SEU_SHEET_ID_AQUI";
+const API_KEY  = "COLE_SUA_API_KEY_AQUI";
+const WEBAPP_URL = "COLE_SUA_WEBAPP_URL_AQUI"; // se não tiver, deixe vazio "" (funciona localmente)
+
+/* nomes das abas (ex: "Alunos", "Registros") */
+const TAB_ALUNOS = "Alunos";
+const TAB_REGISTROS = "Registros";
+
+/* credenciais locais (login fixo) */
+const credentials = {
+  professor: { pass: 'etec@1234', role: 'Professor', avatar:'P' },
+  secretaria: { pass: 'etec@1234', role: 'Secretaria', avatar:'S' }
+};
+
+/* estado */
+let state = { students: [], records: [] };
+
+/* ---- util ---- */
+function toast(msg, timeout=2200){const t=document.getElementById('toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.add('hidden'), timeout);}
+function saveLocal(){ localStorage.setItem('sp_students', JSON.stringify(state.students)); localStorage.setItem('sp_records', JSON.stringify(state.records)); }
+function loadLocal(){ try{ state.students = JSON.parse(localStorage.getItem('sp_students')||'[]'); state.records = JSON.parse(localStorage.getItem('sp_records')||'[]'); }catch(e){ state.students=[]; state.records=[]; } }
+
+/* ---- XLSX parsing ---- */
+function parseExcelFile(file, cb){
+  const fr = new FileReader();
+  fr.onload = (e) => {
+    try{
+      const data = new Uint8Array(e.target.result);
+      const wb = XLSX.read(data, {type:'array'});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(sheet, {defval:''});
+      cb(json);
+    }catch(err){ toast('Erro lendo arquivo: '+err.message); }
+  };
+  fr.readAsArrayBuffer(file);
+}
+
+/* ---- Google Sheets read (via API KEY) ---- */
+async function fetchSheetValues(range){
+  if(!SHEET_ID || !API_KEY) throw new Error('SHEET_ID ou API_KEY não configurados.');
+  const url = `https://script.google.com/macros/s/AKfycbwAuvr6KZF4n2P4QYOJ_APRuInN64T0NACo00lamzj3RVYILlNb_Rn9UzstZ-VYef3KAA/exec${encodeURIComponent(SHEET_ID)}/values/${encodeURIComponent(range)}?key=${encodeURIComponent(API_KEY)}`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('Erro Sheets API: '+res.status);
+  const j = await res.json();
+  return j.values || [];
+}
+function rowsToObjects(rows){
+  if(!rows || rows.length===0) return [];
+  const headers = rows[0].map(h => String(h||'').toLowerCase().trim());
+  const out = [];
+  for(let i=1;i<rows.length;i++){
+    const row = rows[i];
+    const obj = {};
+    for(let c=0;c<headers.length;c++){
+      obj[headers[c]||'col'+c] = row[c] === undefined ? '' : row[c];
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+/* ---- Google Apps Script POST (write) ----
+ Expected payloads:
+  { action: 'addRecord', record: {...} }
+  { action: 'overwriteStudents', students: [...] }
+  { action: 'overwriteRecords', records: [...] }
+  { action: 'deleteRecordByKey', key: {...} }
+ returns { ok: true } or { ok:false, error: 'msg' }
+*/
+async function postToWebApp(payload){
+  if(!WEBAPP_URL) throw new Error('WEBAPP_URL não configurada.');
+  const res = await fetch(WEBAPP_URL, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  if(!res.ok) throw new Error('Erro WebApp: '+res.status);
+  return await res.json();
+}
+
+/* ---- Load from sheets (reads both tabs) ---- */
+async function loadFromSheets(){
+  try{
+    toast('Sincronizando com Google Sheets...');
+    const rawStudents = await fetchSheetValues(`${TAB_ALUNOS}!A1:Z`);
+    state.students = rowsToObjects(rawStudents).map(s=>({
+      matricula:String(s.matricula||s.id||'').trim(), nome:s.nome||s.name||'', curso:s.curso||'', modulo:s.modulo||''
+    }));
+
+    const rawRecords = await fetchSheetValues(`${TAB_REGISTROS}!A1:Z`);
+    state.records = rowsToObjects(rawRecords).map(r=>({
+      data_hora: r.data_hora || r.date || r.datetime || new Date().toISOString(),
+      matricula: String(r.matricula||r.id||'').trim(),
+      status: (r.status||'permitido').toString().toLowerCase()
+    }));
+
+    saveLocal();
+    rebuildAll();
+    toast(`Sincronizado: ${state.students.length} alunos, ${state.records.length} registros`);
+  }catch(err){
+    toast('Erro ao sincronizar: '+err.message);
+    loadLocal();
+    rebuildAll();
+  }
+}
+
+/* ---- UI rebuild ---- */
+function rebuildFilters(){
+  const fS = document.getElementById('filterStudent');
+  const fC = document.getElementById('filterCourse');
+  const fM = document.getElementById('filterModule');
+
+  fS.innerHTML = '<option value="">Todos Alunos</option>';
+  fC.innerHTML = '<option value="">Todos Cursos</option><option value="">Todos Administração</option><option value="">Informática</option></option><option value="">Farmácia</option>';
+  fM.innerHTML = '<option value="">Todos Módulos</option><option value="">Módulos 1</option><option value="">Módulos 2</option><option value="">Módulos 3</option>';
+
+  state.students.forEach(s=>{
+    const o = document.createElement('option'); o.value = s.matricula; o.textContent = s.nome ? `${s.nome} (${s.matricula})` : s.matricula; fS.appendChild(o);
+  });
+
+  [...new Set(state.students.map(s=>s.curso).filter(Boolean))].sort().forEach(c=>{
+    const o=document.createElement('option'); o.value=c; o.textContent=c; fC.appendChild(o);
+  });
+  [...new Set(state.students.map(s=>s.modulo).filter(Boolean))].sort().forEach(m=>{
+    const o=document.createElement('option'); o.value=m; o.textContent=m; fM.appendChild(o);
+  });
+}
+
+function rebuildSimSelect(){
+  const sim = document.getElementById('simStudent'); sim.innerHTML = '<option value="">Selecione...</option>';
+  state.students.forEach(s=>{ const o=document.createElement('option'); o.value=s.matricula; o.textContent = s.nome ? `${s.nome} (${s.matricula})` : s.matricula; sim.appendChild(o); });
+}
+
+function renderTable(filtered){
+  const tbody = document.getElementById('tableBody');
+  const rows = Array.isArray(filtered) ? filtered : state.records;
+  if(!rows || rows.length===0){ tbody.innerHTML = '<tr><td colspan="6" class="empty">Nenhum registro</td></tr>'; document.getElementById('infoCount').textContent = '0 registros'; return; }
+  tbody.innerHTML = rows.map(r=>{
+    const s = state.students.find(x=>x.matricula===r.matricula) || {};
+    const hora = new Date(r.data_hora).toLocaleString();
+    const nome = s.nome || '-'; const curso = s.curso || '-'; const modulo = s.modulo || '-';
+    const badge = r.status === 'permitido' ? `<span class="badge badge-ok">permitido</span>` : `<span class="badge badge-no">${r.status}</span>`;
+    return `<tr><td>${hora}</td><td>${r.matricula}</td><td>${nome}</td><td>${curso}</td><td>${modulo}</td><td>${badge}</td></tr>`;
+  }).join('');
+  document.getElementById('infoCount').textContent = `${rows.length} registros`;
+}
+
+function updateStats(){
+  document.getElementById('statTotal').textContent = state.records.length;
+  document.getElementById('statStudents').textContent = state.students.length;
+  const today = new Date().toISOString().slice(0,10);
+  const todayCount = state.records.filter(r => (r.data_hora||'').slice(0,10) === today).length;
+  document.getElementById('statToday').textContent = todayCount;
+}
+
+function rebuildAll(){ rebuildFilters(); rebuildSimSelect(); renderTable(); updateStats(); }
+
+/* ---- Filters apply ---- */
+function applyFilters(){
+  const fs = document.getElementById('filterStudent').value;
+  const fc = document.getElementById('filterCourse').value;
+  const fm = document.getElementById('filterModule').value;
+  const fd = document.getElementById('filterDate').value;
+  let rows = [...state.records];
+  if(fs) rows = rows.filter(r => r.matricula === fs);
+  if(fc) rows = rows.filter(r => (state.students.find(s=>s.matricula===r.matricula)||{}).curso === fc);
+  if(fm) rows = rows.filter(r => (state.students.find(s=>s.matricula===r.matricula)||{}).modulo === fm);
+  if(fd) rows = rows.filter(r => (r.data_hora||'').slice(0,10) === fd);
+  renderTable(rows);
+}
+
+/* ---- events ---- */
+document.getElementById('btnApplyFilters').addEventListener('click', applyFilters);
+document.getElementById('btnClearFilters').addEventListener('click', ()=>{
+  document.getElementById('filterStudent').value=''; document.getElementById('filterCourse').value=''; document.getElementById('filterModule').value=''; document.getElementById('filterDate').value=''; renderTable();
+});
+
+/* file inputs */
+document.getElementById('fileStudents').addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return;
+  document.getElementById('studentsFileName').textContent = f.name;
+  parseExcelFile(f, rows=>{
+    state.students = rows.map(r=>({ matricula:String(r.matricula||r.id||'').trim(), nome:r.nome||r.name||'', curso:r.curso||'', modulo:r.modulo||'' }));
+    saveLocal(); rebuildAll(); toast('Alunos importados localmente');
+  });
+});
+document.getElementById('fileRecords').addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return;
+  document.getElementById('recordsFileName').textContent = f.name;
+  parseExcelFile(f, rows=>{
+    state.records = rows.map(r=>({ data_hora: new Date(r.data_hora||r.date||new Date()).toISOString(), matricula:String(r.matricula||r.id||'').trim(), status:(r.status||'permitido').toString().toLowerCase() }));
+    saveLocal(); rebuildAll(); toast('Registros importados localmente');
+  });
+});
+
+/* upload to WebApp (overwrite students) */
+document.getElementById('btnUploadStudents').addEventListener('click', async ()=>{
+  if(!WEBAPP_URL){ toast('WEBAPP_URL não configurada — operação local'); return; }
+  if(state.students.length===0){ toast('Nenhum aluno para enviar'); return; }
+  try{
+    toast('Enviando alunos para planilha...');
+    const res = await postToWebApp({ action:'overwriteStudents', students: state.students });
+    if(res && res.ok){ toast('Alunos gravados na planilha'); await loadFromSheets(); } else toast('Erro ao gravar alunos');
+  }catch(e){ toast('Erro: '+e.message); }
+});
+
+/* upload to WebApp (overwrite records) */
+document.getElementById('btnUploadRecords').addEventListener('click', async ()=>{
+  if(!WEBAPP_URL){ toast('WEBAPP_URL não configurada — operação local'); return; }
+  if(state.records.length===0){ toast('Nenhum registro para enviar'); return; }
+  try{
+    toast('Enviando registros para planilha...');
+    const res = await postToWebApp({ action:'overwriteRecords', records: state.records });
+    if(res && res.ok){ toast('Registros gravados na planilha'); await loadFromSheets(); } else toast('Erro ao gravar registros');
+  }catch(e){ toast('Erro: '+e.message); }
+});
+
+/* clear local students/records */
+document.getElementById('btnClearStudents').addEventListener('click', ()=>{ if(confirm('Limpar alunos locais?')){ state.students=[]; saveLocal(); rebuildAll(); toast('Alunos locais limpos'); }});
+document.getElementById('btnClearRecords').addEventListener('click', ()=>{ if(confirm('Limpar registros locais?')){ state.records=[]; saveLocal(); rebuildAll(); toast('Registros locais limpos'); }});
+
+/* simulate */
+document.getElementById('btnSim').addEventListener('click', async ()=>{
+  const m = document.getElementById('simStudent').value; if(!m){ toast('Selecione um aluno'); return; }
+  const rec = { matricula: m, data_hora: new Date().toISOString(), status: 'permitido' };
+  state.records.unshift(rec); saveLocal(); rebuildAll(); toast('Registro simulado (local)');
+  if(WEBAPP_URL){
+    try{
+      const resp = await postToWebApp({ action:'addRecord', record: rec });
+      if(resp && resp.ok){ toast('Registro gravado na planilha'); await loadFromSheets(); }
+    }catch(e){ /* ignore remote errors */ }
+  }
+});
+
+/* export CSV */
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  if(state.records.length===0){ toast('Nenhum registro para exportar'); return; }
+  const rows = [['data_hora','matricula','status']];
+  state.records.forEach(r=> rows.push([r.data_hora, r.matricula, r.status]) );
+  const csv = rows.map(r=> r.map(c=> `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type:'text/csv' });
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='registros.csv'; a.click();
+  toast('CSV exportado');
+});
+
+/* clear all local */
+document.getElementById('btnClear').addEventListener('click', ()=>{ if(confirm('Limpar TODOS os dados locais?')){ state.students=[]; state.records=[]; saveLocal(); rebuildAll(); toast('Dados locais limpos'); }});
+
+/* login */
+document.getElementById('btnLogin').addEventListener('click', ()=>{
+  const u = document.getElementById('loginUser').value.trim();
+  const p = document.getElementById('loginPass').value || '';
+  if(!u){ toast('Digite o usuário'); return; }
+  if(!credentials[u]){ toast('Usuário inválido'); return; }
+  if(credentials[u].pass !== p){ toast('Senha incorreta'); return; }
+  // ok
+  const c = credentials[u];
+  document.getElementById('loginScreen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('avatarText').textContent = c.avatar;
+  document.getElementById('lblUser').textContent = u;
+  document.getElementById('lblRole').textContent = c.role;
+  // load local and try remote
+  loadLocal(); rebuildAll();
+  if(SHEET_ID && API_KEY) loadFromSheets().catch(()=>{});
+});
+document.getElementById('btnDemo').addEventListener('click', ()=>{ document.getElementById('loginUser').value='professor'; document.getElementById('loginPass').value='etec@1234'; });
+
+document.getElementById('btnLogout').addEventListener('click', ()=>{
+  if(confirm('Deseja sair?')){ document.getElementById('loginScreen').classList.remove('hidden'); document.getElementById('app').classList.add('hidden'); document.getElementById('loginUser').value=''; document.getElementById('loginPass').value=''; }
+});
+
+/* init: make labels open file pickers */
+document.querySelectorAll('.file-label').forEach(lbl=>{
+  const id = lbl.getAttribute('for');
+  if(id){ lbl.addEventListener('click', ()=>document.getElementById(id).click()); }
+});
+
+/* initial load local */
+loadLocal(); rebuildAll();
+</script>
+</body>
+</html>
